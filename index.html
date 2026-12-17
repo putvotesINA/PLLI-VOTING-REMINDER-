@@ -26,18 +26,29 @@ const SHEETS_API_URL='https://script.google.com/macros/s/AKfycbxE2DNt72GrMbO83YT
 
 function loadSheetsJsonp(){
   return new Promise((resolve,reject)=>{
-    const callbackName='__plliSheetsCallback_'+Date.now()+'_'+Math.floor(Math.random()*1000000);
+    const callbackName='plliSheetsCallback';
     const script=document.createElement('script');
-    let timer;
+    let timer,settled=false;
     const cleanup=()=>{
       if(timer)window.clearTimeout(timer);
-      try{delete window[callbackName]}catch(e){window[callbackName]=undefined}
+      script.onerror=null;
+      script.onload=null;
       script.remove();
     };
-    window[callbackName]=payload=>{cleanup();resolve(payload)};
-    script.onerror=()=>{cleanup();reject(new Error('Google Sheets API tidak dapat dimuat'))};
-    timer=window.setTimeout(()=>{cleanup();reject(new Error('Waktu tunggu Google Sheets API habis'))},15000);
-    script.src=SHEETS_API_URL+'?callback='+encodeURIComponent(callbackName)+'&t='+Date.now();
+    const finish=(error,payload)=>{
+      if(settled)return;
+      settled=true;
+      cleanup();
+      try{delete window[callbackName]}catch(e){window[callbackName]=undefined}
+      if(error)reject(error);else resolve(payload);
+    };
+    window[callbackName]=payload=>finish(null,payload);
+    script.onerror=()=>finish(new Error('Browser menolak atau gagal mengambil endpoint Apps Script. Periksa pemblokir konten/jaringan; URL: '+script.src));
+    script.onload=()=>{
+      if(!settled)finish(new Error('Endpoint terbuka tetapi callback tidak dijalankan. Periksa format JSONP Apps Script.'));
+    };
+    timer=window.setTimeout(()=>finish(new Error('Waktu tunggu Google Sheets API habis.')),15000);
+    script.src=SHEETS_API_URL+'?callback='+callbackName+'&t='+Date.now();
     document.head.appendChild(script);
   });
 }
