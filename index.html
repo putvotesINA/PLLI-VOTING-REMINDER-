@@ -11,7 +11,7 @@
 <section class="section" id="streaming"><div class="welcome"><div class="eyebrow" id="streamingEyebrow">Putar terus lagu favorit kita</div><h1 id="streamingTitle">Daftar Streaming</h1><p id="streamingDescription"></p></div><div class="card"><div class="head"><h2 id="streamingListTitle">Platform Musik</h2><span class="pill" id="streamingVisibilityLabel">Hanya dapat dilihat</span></div><div class="platforms" id="platforms"><div class="empty">Memuat platform…</div></div><div class="note" id="streamingNote">Ketersediaan platform dan aturan tangga lagu berbeda di setiap wilayah. Ikuti panduan terbaru dari fanbase tepercaya.</div></div></section>
 <section class="section" id="todo"><div class="welcome"><div class="eyebrow" id="todoEyebrow">Satu langkah setiap saat</div><h1 id="todoTitle">Daftar Tugas</h1><p id="todoDescription"></p></div><div class="grid"><div class="card s8"><div class="head"><h2 id="todoListTitle">💙💜💗❤️🖤</h2><span class="pill" id="progress">Memuat…</span></div><div id="tasks"></div></div><div class="card s4"><h2 id="todoSideTitle">Jaga diri, PLLI ♡</h2><p id="todoSideText" style="font-size:13px">Tetap konsisten, tetapi jangan lupa istirahat, makan dengan baik, dan nikmati perjalanan ini bersama PLLI lainnya.</p><p id="todoVisibilityLabel" style="font-size:12px;color:var(--muted)"></p></div></div></section>
 <section class="section" id="calendar"><div class="welcome"><div class="eyebrow" id="calendarEyebrow">Catat tanggal penting</div><h1 id="calendarTitle">Kalender</h1><p id="calendarDescription"></p></div><div class="grid"><div class="card s7"><div class="head"><button class="btn light" id="prev">←</button><h2 id="month"></h2><button class="btn light" id="next">→</button></div><div class="calendar" id="cal"></div></div><div class="card s5"><h2 id="selected"></h2><div id="events"><div class="empty">Memuat jadwal…</div></div><p class="note" id="calendarNote">Kalender ini dikelola oleh admin situs.</p></div><div class="card s12 schedule-card"><div class="head"><h2 id="calendarScheduleTitle">Jadwal Rutin Voting</h2></div><div id="recurringSchedule"><div class="empty">Memuat jadwal rutin…</div></div></div></div></section>
-<section class="section" id="guides"><div class="welcome"><div class="eyebrow" id="guidesEyebrow">Jangan lewatkan informasi</div><h1 id="guidesTitle">Panduan & Informasi Terbaru</h1><p id="guidesDescription"></p></div><div class="grid"><div class="card s7"><h2 id="guidesListTitle">Panduan Dukungan PLLI</h2><div id="guideItems"><div class="empty">Memuat panduan…</div></div></div><div class="card s5"><h2 id="guidesLinksTitle">Tautan Penting</h2><div id="guideLinks"></div></div></div></section><footer class="foot"><div class="footer-copy" id="footerCopy">Dibuat dengan cinta untuk PLAVE & PLLI · PLLI Voting Reminder</div><div class="footer-links" id="footerLinks" aria-label="Akun fanbase"></div></footer></main><div class="toast" id="toast"></div>
+<section class="section" id="guides"><div class="welcome"><div class="eyebrow" id="guidesEyebrow">Jangan lewatkan informasi</div><h1 id="guidesTitle">Panduan & Informasi Terbaru</h1><p id="guidesDescription"></p></div><div class="grid"><div class="card s7"><h2 id="guidesListTitle">Panduan Dukungan PLLI</h2><div id="guideItems"><div class="empty">Memuat panduan…</div></div></div><div class="card s5"><h2 id="guidesLinksTitle">Tautan Penting</h2><div id="guideLinks"></div></div></div></section><div id="syncStatus" role="status" aria-live="polite" style="max-width:1120px;margin:8px auto 0;padding:8px 24px;text-align:center;color:#788198;font-size:11px">Memeriksa koneksi Google Sheets…</div><footer class="foot"><div class="footer-copy" id="footerCopy">Dibuat dengan cinta untuk PLAVE & PLLI · PLLI Voting Reminder</div><div class="footer-links" id="footerLinks" aria-label="Akun fanbase"></div></footer></main><div class="toast" id="toast"></div>
 <script>
 // PENGATURAN FOOTER — edit langsung di GitHub.
 // Tambahkan satu objek per akun; hapus objek untuk menghilangkannya.
@@ -142,7 +142,32 @@ function loadSiteContent(){const emptyDoc={querySelectorAll:()=>[]};const todo=e
 
 function render(){tugas();cal();other()}render();
 let sheetsRefreshRunning=false;
-async function refreshWebsiteFromSheets(){if(sheetsRefreshRunning)return;sheetsRefreshRunning=true;renderFooter();try{try{await loadDashboardSettings()}catch(e){console.warn('Pengaturan Google Sheets gagal dimuat; halaman tetap akan dirender',e)}renderImportantLinks();await loadSiteContent();await Promise.all([loadQuickAccess(),loadBerandaLayout(),loadLittleReminder()]);}catch(e){console.warn('Sinkronisasi Google Sheets gagal',e);$('#votes').innerHTML='<div class="empty">Daftar voting sementara tidak tersedia.</div>';$('#platforms').innerHTML='<div class="empty">Daftar streaming sementara tidak tersedia.</div>';$('#guideItems').innerHTML='<div class="empty">Panduan sementara tidak tersedia.</div>';}finally{sheetsRefreshRunning=false}}
+function setSyncStatus(message,isError=false){
+  const el=$('#syncStatus');
+  if(!el)return;
+  el.textContent=message;
+  el.style.color=isError?'#a24a4a':'#788198';
+}
+async function refreshWebsiteFromSheets(){
+  if(sheetsRefreshRunning)return;
+  sheetsRefreshRunning=true;
+  try{
+    await loadDashboardSettings();
+    loadSiteContent();
+    await Promise.all([loadQuickAccess(),loadBerandaLayout(),loadLittleReminder()]);
+    const count=k=>Array.isArray(dashboardSettings[k])?dashboardSettings[k].length:(dashboardSettings[k]==null?0:1);
+    setSyncStatus('Terhubung ke Google Sheets · Voting: '+count('voting_item')+' · Streaming: '+count('streaming_item')+' · Jadwal rutin: '+count('calendar_schedule_item'));
+  }catch(e){
+    console.error('Sinkronisasi Google Sheets gagal',e);
+    setSyncStatus('Gagal memuat data Google Sheets: '+(e&&e.message?e.message:String(e)),true);
+    $('#votes').innerHTML='<div class="empty">Daftar voting belum dapat dimuat.</div>';
+    $('#platforms').innerHTML='<div class="empty">Daftar streaming belum dapat dimuat.</div>';
+    $('#guideItems').innerHTML='<div class="empty">Panduan belum dapat dimuat.</div>';
+    $('#recurringSchedule').innerHTML='<div class="empty">Jadwal rutin belum dapat dimuat.</div>';
+  }finally{
+    sheetsRefreshRunning=false;
+  }
+}
 refreshWebsiteFromSheets();
 setInterval(()=>{if(!document.hidden)refreshWebsiteFromSheets()},60000);setInterval(updateVoteTimers,1000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshWebsiteFromSheets()});
