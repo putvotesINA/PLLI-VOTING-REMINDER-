@@ -159,14 +159,18 @@ function loadSiteContent(){const emptyDoc={querySelectorAll:()=>[]};const todo=e
 function render(){tugas();cal();other()}render();
 let sheetsRefreshRunning=false;
 function setSyncStatus(){}
-async function loadCachedDashboard(){
+function loadCachedDashboard(){
   try{
     const raw=localStorage.getItem(SHEETS_CACHE_KEY);
     if(!raw)return false;
     const payload=JSON.parse(raw);
-    await loadDashboardSettings(payload);
+    // Render cache secara sinkron sebelum memulai permintaan jaringan.
+    // loadDashboardSettings(payload) tidak menunggu jaringan jika payload tersedia.
+    loadDashboardSettings(payload);
     loadSiteContent();
-    await Promise.all([loadQuickAccess(),loadBerandaLayout(),loadLittleReminder()]);
+    loadQuickAccess();
+    loadBerandaLayout();
+    loadLittleReminder();
     return true;
   }catch(e){console.warn('Cache dashboard tidak dapat digunakan.',e);return false;}
 }
@@ -186,7 +190,8 @@ async function refreshWebsiteFromSheets(){
   }
 }
 
-loadCachedDashboard().finally(()=>refreshWebsiteFromSheets());
+loadCachedDashboard();
+setTimeout(()=>refreshWebsiteFromSheets(),0);
 setInterval(()=>{if(!document.hidden)refreshWebsiteFromSheets()},30000);
 setInterval(updateVoteTimers,1000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshWebsiteFromSheets()});
