@@ -22,37 +22,28 @@ const FOOTER_CONFIG={text:'Dibuat dengan cinta untuk PLAVE & PLLI · PLLI Voting
   {platform:'Threads',name:'@putvotes.ina',url:'https://www.threads.com/@putvotes.ina'},
   {platform:'Email',name:'putvotesina@gmail.com',url:'mailto:putvotesina@gmail.com'},
 ]};
-const SHEETS_API_URL='https://script.google.com/macros/s/AKfycbxE2DNt72GrMbO83YT9ZLyaijRXMYLSHt049LhiJ1rOJ5ZwAME0LSyZ_0R3Y_Yq7co/exec';
-const SHEETS_CACHE_KEY='plli-dashboard-cache-v1';
+const WORDPRESS_API_URL='https://public-api.wordpress.com/rest/v1.1/sites/259780133/posts/58?fields=ID,modified,content';
+const WORDPRESS_CACHE_KEY='plli-wordpress-cache-v1';
 
-function loadSheetsJsonp(){
-  return new Promise((resolve,reject)=>{
-    const callbackName='plliSheetsCallback_'+Date.now()+'_'+Math.random().toString(36).slice(2);
-    const script=document.createElement('script');
-    let timer,settled=false;
-    const cleanup=()=>{
-      if(timer)window.clearTimeout(timer);
-      script.onerror=null;
-      script.onload=null;
-      script.remove();
-    };
-    const finish=(error,payload)=>{
-      if(settled)return;
-      settled=true;
-      cleanup();
-      try{delete window[callbackName]}catch(e){window[callbackName]=undefined}
-      if(error)reject(error);else resolve(payload);
-    };
-    window[callbackName]=payload=>finish(null,payload);
-    script.onerror=()=>finish(new Error('Permintaan ke Google Apps Script diblokir atau gagal. Data tersimpan akan tetap ditampilkan dan sinkronisasi akan dicoba ulang.'));
-    script.onload=()=>{
-      if(!settled)finish(new Error('Respons Apps Script tidak menjalankan callback JSONP.'));
-    };
-    timer=window.setTimeout(()=>finish(new Error('Koneksi Apps Script melewati batas waktu.')),12000);
-    script.async=true;
-    script.src=SHEETS_API_URL+'?callback='+callbackName+'&t='+Date.now();
-    document.head.appendChild(script);
+async function loadWordPressSettings(){
+  const response=await fetch(WORDPRESS_API_URL,{method:'GET',mode:'cors',credentials:'omit',cache:'no-store',headers:{Accept:'application/json'}});
+  if(!response.ok)throw new Error('WordPress tidak dapat dihubungi (HTTP '+response.status+').');
+  const post=await response.json();
+  const html=post.content?.rendered||post.content||'';
+  if(!html)throw new Error('Konten pengaturan WordPress kosong atau tidak dapat dibaca.');
+  const doc=new DOMParser().parseFromString(html,'text/html');
+  const payload={__meta:{source:'WordPress',modified:post.modified||null}};
+  doc.querySelectorAll('li').forEach(li=>{
+    const line=li.textContent.replace(/\\u00a0/g,' ').trim();
+    const separator=line.indexOf('|');
+    if(separator<1)return;
+    const key=line.slice(0,separator).trim();
+    const value=line.slice(separator+1).trim();
+    if(!/^[a-z][a-z0-9_]*$/i.test(key))return;
+    (payload[key]||(payload[key]=[])).push(value);
   });
+  if(!Object.keys(payload).some(key=>key!=='__meta'))throw new Error('Format data pengaturan WordPress tidak dikenali.');
+  return payload;
 }
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)],KEY='plli-reminder-v1';let dashboardSettings={},dashboardMeta={};let data;try{data=JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){data=null}if(!data||typeof data!=='object')data={tasks:[{id:1,text:'Periksa jadwal voting hari ini',done:false},{id:2,text:'Kumpulkan poin voting',done:false},{id:3,text:'Periksa daftar putar streaming',done:false}],events:[],votes:[]};if(!Array.isArray(data.tasks))data.tasks=[];if(!Array.isArray(data.events))data.events=[];if(!Array.isArray(data.votes))data.votes=[];let selected=new Date(),month=new Date();
 function save(){localStorage.setItem(KEY,JSON.stringify(data));render()}function msg(t){let e=$('#toast');e.textContent=t;e.style.display='block';setTimeout(()=>e.style.display='none',2000)}function page(p){$$('.section').forEach(s=>s.classList.toggle('active',s.id===p));$$('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.p===p));if(p==='calendar')cal();window.scrollTo(0,0)}$('#nav').onclick=e=>{let b=e.target.closest('[data-p]');if(b)page(b.dataset.p)};document.addEventListener('click',e=>{const b=e.target.closest('#nav [data-p]');if(b){e.preventDefault();page(b.dataset.p)}},true);document.onclick=e=>{let a=e.target.closest('[data-go]');if(a){e.preventDefault();page(a.dataset.go)}};
@@ -66,9 +57,9 @@ function eventFallback(name){const t=String(name||'').toLowerCase();if(/show k-?
 function cal(){let y=month.getFullYear(),m=month.getMonth(),first=new Date(y,m,1).getDay(),days=new Date(y,m+1,0).getDate(),g=$('#cal');$('#month').textContent=month.toLocaleDateString('id-ID',{month:'long',year:'numeric'});g.innerHTML='';['Min','Sen','Sel','Rab','Kam','Jum','Sab'].forEach(x=>{let e=document.createElement('div');e.className='day';e.textContent=x;g.append(e)});for(let i=0;i<42;i++){let n=i-first+1,d=new Date(y,m,n),e=document.createElement('div');e.className='date';e.textContent=n<1?new Date(y,m,0).getDate()+n:n>days?n-days:n;if(d.getMonth()!==m)e.style.opacity='.35';if(key(d)===key(new Date()))e.classList.add('today');if(key(d)===key(selected))e.classList.add('sel');const dayEvents=data.events.filter(x=>x.date===key(d));if(dayEvents.length){e.classList.add('has');const mark=document.createElement('span');mark.className='date-mark';dayEvents.slice(0,3).forEach(x=>mark.append(eventBadge(x.name,true)));e.append(mark);e.title=dayEvents.map(x=>x.name).join(' • ')}e.onclick=()=>{selected=d;cal()};g.append(e)}$('#selected').textContent=selected.toLocaleDateString('id-ID',{month:'short',day:'numeric',year:'numeric'});let ev=data.events.filter(x=>x.date===key(selected));$('#events').innerHTML=ev.length?'':'<div class="empty">Tidak ada acara pada tanggal ini.</div>';ev.forEach(x=>{let d=document.createElement('div');d.className='task';let s=document.createElement('span');s.textContent=x.name;d.append(eventBadge(x.name,false),s);$('#events').append(d)});$('#eventN').textContent=data.events.length}
 $('#prev').onclick=()=>{month.setMonth(month.getMonth()-1);cal()};$('#next').onclick=()=>{month.setMonth(month.getMonth()+1);cal()};
 function voteDeadline(x){if(!x.due)return NaN;return Date.parse(x.due+'T'+(x.time||'23:59')+':00+07:00')}function updateVoteTimers(){document.querySelectorAll('.vote-countdown[data-deadline]').forEach(el=>{const left=Number(el.dataset.deadline)-Date.now(),out=el.querySelector('strong');if(!out)return;if(left<=0){out.textContent='Voting berakhir';el.classList.add('is-ended');return}const total=Math.floor(left/1000),days=Math.floor(total/86400),hours=Math.floor(total%86400/3600),minutes=Math.floor(total%3600/60),seconds=total%60;out.textContent=(days?days+' hari ':'')+String(hours).padStart(2,'0')+':'+String(minutes).padStart(2,'0')+':'+String(seconds).padStart(2,'0')})}function other(){let v=$('#votes');v.innerHTML='';const now=Date.now();const dated=data.votes.filter(x=>Number.isFinite(voteDeadline(x))&&voteDeadline(x)>now).sort((a,b)=>voteDeadline(a)-voteDeadline(b));const nearest=dated.length?dated[0]:null;const ordered=[...data.votes].sort((a,b)=>{const da=voteDeadline(a),db=voteDeadline(b),aActive=Number.isFinite(da)&&da>now,bActive=Number.isFinite(db)&&db>now;if(aActive!==bActive)return aActive?-1:1;if(Number.isFinite(da)&&Number.isFinite(db))return da-db;if(Number.isFinite(da))return -1;if(Number.isFinite(db))return 1;return(a.due||'').localeCompare(b.due||'')});if(!ordered.length)v.innerHTML='<div class="empty">Belum ada voting yang sedang berlangsung saat ini.</div>';ordered.forEach(x=>{let d=document.createElement('div');d.className='vote-card'+(nearest&&x===nearest?' is-nearest':'');let top=document.createElement('div');top.className='vote-top';let name=document.createElement('div');name.className='vote-name';name.textContent=x.name||'Voting';top.append(name);if(x.priority){let badge=document.createElement('span');badge.className='vote-priority';badge.textContent='PRIORITAS';top.append(badge)}if(nearest&&x===nearest){let badge=document.createElement('span');badge.className='vote-nearest';badge.textContent='TENGGAT TERDEKAT';top.append(badge)}d.append(top);let category=document.createElement('div');category.className='vote-category';let categoryLabel=document.createElement('span');categoryLabel.textContent='Kategori';let categoryValue=document.createElement('b');categoryValue.textContent=x.category||'Belum diisi';category.append(categoryLabel,categoryValue);d.append(category);if(x.due){const deadline=voteDeadline(x),isExpired=Number.isFinite(deadline)&&deadline<=now;let meta=document.createElement('div');meta.className='vote-meta';let due=document.createElement('span');due.className='vote-due'+(isExpired?' vote-expired':'');due.textContent='Tenggat waktu: '+new Date(x.due+'T00:00:00+07:00').toLocaleDateString('id-ID',{day:'numeric',month:'long',year:'numeric',timeZone:'Asia/Jakarta'})+' · '+(x.time?x.time+' WIB':'23:59 WIB (jam default)');meta.append(due);d.append(meta);if(x.time){const timer=document.createElement('div');timer.className='vote-countdown';timer.dataset.deadline=String(deadline);const label=document.createElement('small');label.textContent='Sisa waktu (WIB)';const value=document.createElement('strong');value.textContent='Menghitung…';timer.append(label,value);d.append(timer)}}if(x.url){let a=document.createElement('a');a.className='vote-link vote-open';a.href=x.url;a.target='_blank';a.rel='noopener noreferrer';a.textContent='Buka aplikasi ↗';d.append(a)}v.append(d)});updateVoteTimers();let upcoming=data.events.filter(x=>x.date>=key(new Date())).sort((a,b)=>a.date.localeCompare(b.date)).slice(0,4);$('#upcoming').innerHTML='';if(!upcoming.length)$('#upcoming').innerHTML='<div class="empty">Belum ada jadwal mendatang.</div>';else{const upcomingGrid=document.createElement('div');upcomingGrid.className='upcoming-grid';upcoming.forEach(x=>{let d=document.createElement('div');d.className='upcoming-event';let s=document.createElement('span');s.className='upcoming-copy';let b=document.createElement('b');b.textContent=x.name;let sm=document.createElement('small');sm.textContent=x.date;s.append(b,sm);d.append(eventBadge(x.name,false),s);upcomingGrid.append(d)});$('#upcoming').append(upcomingGrid)}}async function loadDashboardSettings(payload=null){
-  if(!payload)payload=await loadSheetsJsonp();
-  if(!payload||typeof payload!=='object'||payload.error)throw new Error(payload?.error||'Data Google Sheets tidak valid');
-  try{localStorage.setItem(SHEETS_CACHE_KEY,JSON.stringify(payload));}catch(e){}
+  if(!payload)payload=await loadWordPressSettings();
+  if(!payload||typeof payload!=='object'||payload.error)throw new Error(payload?.error||'Data WordPress tidak valid');
+  try{localStorage.setItem(WORDPRESS_CACHE_KEY,JSON.stringify(payload));}catch(e){}
   dashboardMeta=payload.__meta||{};
   dashboardSettings={};
   Object.entries(payload).forEach(([key,value])=>{
@@ -161,7 +152,7 @@ let sheetsRefreshRunning=false;
 function setSyncStatus(){}
 function loadCachedDashboard(){
   try{
-    const raw=localStorage.getItem(SHEETS_CACHE_KEY);
+    const raw=localStorage.getItem(WORDPRESS_CACHE_KEY);
     if(!raw)return false;
     const payload=JSON.parse(raw);
     // Render cache secara sinkron sebelum memulai permintaan jaringan.
@@ -174,7 +165,7 @@ function loadCachedDashboard(){
     return true;
   }catch(e){console.warn('Cache dashboard tidak dapat digunakan.',e);return false;}
 }
-async function refreshWebsiteFromSheets(){
+async function refreshWebsiteFromWordPress(){
   if(sheetsRefreshRunning)return;
   sheetsRefreshRunning=true;
   try{
@@ -184,16 +175,16 @@ async function refreshWebsiteFromSheets(){
   }catch(e){
     // Sinkronisasi berjalan diam-diam. Pertahankan data terakhir yang sudah tampil;
     // percobaan berikutnya dilakukan otomatis saat interval/halaman aktif.
-    console.warn('Sinkronisasi latar belakang belum berhasil; akan dicoba lagi.',e);
+    console.warn('Sinkronisasi WordPress belum berhasil; akan dicoba lagi.',e);
   }finally{
     sheetsRefreshRunning=false;
   }
 }
 
 loadCachedDashboard();
-setTimeout(()=>refreshWebsiteFromSheets(),0);
-setInterval(()=>{if(!document.hidden)refreshWebsiteFromSheets()},30000);
+setTimeout(()=>refreshWebsiteFromWordPress(),0);
+setInterval(()=>{if(!document.hidden)refreshWebsiteFromWordPress()},30000);
 setInterval(updateVoteTimers,1000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshWebsiteFromSheets()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshWebsiteFromWordPress()});
 
 </script></body></html>
